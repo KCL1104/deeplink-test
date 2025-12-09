@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>正在開啟交易應用程式...</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #fff;
+        }
+
+        .container {
+            text-align: center;
+            padding: 2rem;
+            max-width: 400px;
+        }
+
+        .loader {
+            width: 60px;
+            height: 60px;
+            border: 4px solid rgba(255, 255, 255, 0.1);
+            border-top-color: #00d4aa;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 1.5rem;
+        }
+
+        @keyframes spin {
+            to {
+                transform: rotate(360deg);
+            }
+        }
+
+        .status {
+            font-size: 1.1rem;
+            margin-bottom: 1.5rem;
+            line-height: 1.6;
+        }
+
+        .exchange-logo {
+            width: 80px;
+            height: 80px;
+            margin-bottom: 1rem;
+            border-radius: 16px;
+        }
+
+        .pair-info {
+            background: rgba(255, 255, 255, 0.1);
+            padding: 0.75rem 1.5rem;
+            border-radius: 8px;
+            margin-bottom: 1.5rem;
+            font-family: 'SF Mono', Monaco, monospace;
+            font-size: 1.2rem;
+            color: #00d4aa;
+        }
+
+        .btn {
+            display: inline-block;
+            padding: 1rem 2rem;
+            font-size: 1rem;
+            font-weight: 600;
+            text-decoration: none;
+            border-radius: 12px;
+            transition: all 0.3s ease;
+            margin: 0.5rem;
+            cursor: pointer;
+            border: none;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #00d4aa 0%, #00b894 100%);
+            color: #1a1a2e;
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 20px rgba(0, 212, 170, 0.3);
+        }
+
+        /* iOS 專用：脈動動畫吸引用戶點擊 */
+        .btn-pulse {
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0% {
+                box-shadow: 0 0 0 0 rgba(0, 212, 170, 0.7);
+            }
+
+            70% {
+                box-shadow: 0 0 0 15px rgba(0, 212, 170, 0);
+            }
+
+            100% {
+                box-shadow: 0 0 0 0 rgba(0, 212, 170, 0);
+            }
+        }
+
+        .btn-large {
+            padding: 1.2rem 2.5rem;
+            font-size: 1.2rem;
+        }
+
+        .btn-secondary {
+            background: rgba(255, 255, 255, 0.1);
+            color: #fff;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        .btn-secondary:hover {
+            background: rgba(255, 255, 255, 0.2);
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+        .buttons {
+            margin-top: 1rem;
+        }
+
+        .note {
+            font-size: 0.85rem;
+            color: rgba(255, 255, 255, 0.6);
+            margin-top: 1.5rem;
+            line-height: 1.5;
+        }
+
+        .debug {
+            font-size: 0.75rem;
+            color: rgba(255, 255, 255, 0.4);
+            margin-top: 2rem;
+            word-break: break-all;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <div class="loader" id="loader"></div>
+        <div class="pair-info" id="pair-display">BTC-USDT-SWAP</div>
+        <p class="status" id="status">正在啟動交易應用程式...</p>
+
+        <div class="buttons" id="buttons">
+            <a id="open-app-btn" class="btn btn-primary hidden" href="#">
+                🚀 開啟 App 交易
+            </a>
+            <a id="web-fallback-btn" class="btn btn-secondary hidden" href="#">
+                🌐 使用網頁版
+            </a>
+        </div>
+
+        <p class="note" id="note"></p>
+        <p class="debug" id="debug"></p>
+    </div>
+
+    <script>
+        (function () {
+            'use strict';
+
+            // ============================================
+            // 交易所配置 - 可擴展支援更多交易所
+            // ============================================
+            const EXCHANGES = {
+                okx: {
+                    name: 'OKX',
+                    android: {
+                        package: 'com.okinc.okex.gp',
+                        // 使用報告建議的 okx:// scheme + API 路徑格式
+                        // 參考報告 3.2 節：intent://open/v5/full/trade?instId=BTC-USDT-SWAP&instType=SWAP#Intent;scheme=okx;...
+                        intentTemplate: (pair) =>
+                            `intent://open/v5/full/trade?instId=${pair.toUpperCase()}&instType=SWAP#Intent;scheme=okx;package=com.okinc.okex.gp;S.browser_fallback_url=${encodeURIComponent(`https://www.okx.com/trade-swap/${pair.toLowerCase()}`)};end`,
+                        // 備用方案：OKX DApp 瀏覽器
+                        officialDeepLink: (pair) => {
+                            const dappUrl = `https://www.okx.com/trade-swap/${pair.toLowerCase()}`;
+                            return `okx://wallet/dapp/url?dappUrl=${encodeURIComponent(dappUrl)}`;
+                        }
+                    },
+                    ios: {
+                        // iOS Universal Link（在外部瀏覽器有效）
+                        universalLink: (pair) => `https://www.okx.com/trade-swap/${pair.toLowerCase()}`,
+                        // 使用報告建議的格式：直接進入永續合約交易介面
+                        schemeTemplate: (pair) => `okx://open/v5/full/trade?instId=${pair.toUpperCase()}&instType=SWAP`,
+                        // 備用：OKX 官方下載頁面（帶 Deep Link 參數，處理未安裝情況）
+                        downloadWithDeepLink: (pair) => {
+                            const deepLink = `okx://open/v5/full/trade?instId=${pair.toUpperCase()}&instType=SWAP`;
+                            return `https://www.okx.com/download?deeplink=${encodeURIComponent(deepLink)}`;
+                        }
+                    },
+                    webFallback: (pair) => `https://www.okx.com/trade-swap/${pair.toLowerCase()}`
+                },
+                binance: {
+                    name: 'Binance',
+                    android: {
+                        package: 'com.binance.dev',
+                        intentTemplate: (pair) => {
+                            const symbol = pair.replace('-SWAP', '').replace('-', '');
+                            return `intent://www.binance.com/en/futures/${symbol}#Intent;scheme=https;package=com.binance.dev;S.browser_fallback_url=${encodeURIComponent(`https://www.binance.com/en/futures/${symbol}`)};end`;
+                        }
+                    },
+                    ios: {
+                        universalLink: (pair) => {
+                            const symbol = pair.replace('-SWAP', '').replace('-', '');
+                            return `https://www.binance.com/en/futures/${symbol}`;
+                        },
+                        schemeTemplate: (pair) => {
+                            const symbol = pair.replace('-SWAP', '').replace('-', '');
+                            return `bnc://app.binance.com/futures/${symbol}`;
+                        }
+                    },
+                    webFallback: (pair) => {
+                        const symbol = pair.replace('-SWAP', '').replace('-', '');
+                        return `https://www.binance.com/en/futures/${symbol}`;
+                    }
+                },
+                bybit: {
+                    name: 'Bybit',
+                    android: {
+                        package: 'com.bybit.app',
+                        intentTemplate: (pair) => {
+                            const symbol = pair.replace('-SWAP', '').replace('-', '');
+                            return `intent://www.bybit.com/trade/usdt/${symbol}#Intent;scheme=https;package=com.bybit.app;S.browser_fallback_url=${encodeURIComponent(`https://www.bybit.com/trade/usdt/${symbol}`)};end`;
+                        }
+                    },
+                    ios: {
+                        universalLink: (pair) => {
+                            const symbol = pair.replace('-SWAP', '').replace('-', '');
+                            return `https://www.bybit.com/trade/usdt/${symbol}`;
+                        },
+                        schemeTemplate: (pair) => `bybit://trade`
+                    },
+                    webFallback: (pair) => {
+                        const symbol = pair.replace('-SWAP', '').replace('-', '');
+                        return `https://www.bybit.com/trade/usdt/${symbol}`;
+                    }
+                }
+            };
+
+            // ============================================
+            // 環境偵測
+            // ============================================
+            const ua = navigator.userAgent;
+
+            // iOS Telegram WebView 可能不包含 "Telegram" 字串
+            // 但會包含一些特徵，如 "Mobile/15E148" 等
+            // 也可能透過 Telegram WebApp API 偵測
+            const isTelegramWebApp = window.Telegram && window.Telegram.WebApp;
+            const isTelegramUA = /Telegram/i.test(ua);
+            // iOS Telegram 內建瀏覽器特徵：通常是 Safari WebView 但不是完整 Safari
+            const isIOSWebView = /iPhone|iPad|iPod/.test(ua) && !navigator.standalone && !/Safari/.test(ua);
+
+            const platform = {
+                isAndroid: /android/i.test(ua),
+                isIOS: /iPad|iPhone|iPod/.test(ua) && !window.MSStream,
+                // 多重偵測 Telegram 環境
+                isTelegram: isTelegramUA || isTelegramWebApp || isIOSWebView,
+                isSafari: /Safari/.test(ua) && !/Chrome/.test(ua),
+                isChrome: /Chrome/.test(ua),
+                isDesktop: !(/android|ipad|iphone|ipod/i.test(ua))
+            };
+
+            // ============================================
+            // 參數解析
+            // ============================================
+            const params = new URLSearchParams(window.location.search);
+            const pair = (params.get('pair') || 'BTC-USDT-SWAP').toUpperCase();
+            const exchange = (params.get('exchange') || 'okx').toLowerCase();
+            const mode = params.get('mode') || 'auto'; // auto | app | web
+
+            const config = EXCHANGES[exchange];
+            if (!config) {
+                document.getElementById('status').innerText = '❌ 不支援的交易所';
+                return;
+            }
+
+            // ============================================
+            // DOM 元素
+            // ============================================
+            const dom = {
+                loader: document.getElementById('loader'),
+                status: document.getElementById('status'),
+                pairDisplay: document.getElementById('pair-display'),
+                openAppBtn: document.getElementById('open-app-btn'),
+                webFallbackBtn: document.getElementById('web-fallback-btn'),
+                note: document.getElementById('note'),
+                debug: document.getElementById('debug')
+            };
+
+            dom.pairDisplay.innerText = `${config.name} | ${pair}`;
+            // 顯示完整偵測信息以便調試
+            dom.debug.innerHTML = `OS: ${platform.isAndroid ? 'Android' : platform.isIOS ? 'iOS' : 'Desktop'} | TG: ${platform.isTelegram}<br>UA: ${ua.substring(0, 80)}...`;
+
+            // ============================================
+            // 核心跳轉邏輯
+            // ============================================
+            function showButtons(appUrl, webUrl) {
+                dom.loader.classList.add('hidden');
+                dom.openAppBtn.href = appUrl;
+                dom.openAppBtn.classList.remove('hidden');
+                dom.webFallbackBtn.href = webUrl;
+                dom.webFallbackBtn.classList.remove('hidden');
+            }
+
+            function attemptRedirect(url, fallbackUrl, timeout = 2500) {
+                const start = Date.now();
+
+                // 嘗試跳轉
+                window.location.href = url;
+
+                // 設定超時檢測
+                setTimeout(() => {
+                    // 如果頁面還可見，表示跳轉可能失敗
+                    if (document.visibilityState !== 'hidden' && (Date.now() - start) < timeout + 500) {
+                        dom.status.innerText = '若未自動跳轉，請點擊下方按鈕';
+                        showButtons(url, fallbackUrl);
+                        dom.note.innerText = '提示：部分瀏覽器會阻擋自動跳轉，請手動點擊按鈕開啟';
+                    }
+                }, timeout);
+            }
+
+            // ============================================
+            // 平台特定處理
+            // ============================================
+            if (mode === 'web') {
+                // 強制網頁版
+                window.location.href = config.webFallback(pair);
+                return;
+            }
+
+            if (platform.isAndroid) {
+                dom.status.innerText = `正在啟動 ${config.name} Android App...`;
+                const intentUrl = config.android.intentTemplate(pair);
+                const webUrl = config.webFallback(pair);
+
+                // Android Intent 通常能直接工作，即使在 Telegram WebView
+                if (platform.isTelegram) {
+                    // Telegram Android 通常支援 intent://
+                    attemptRedirect(intentUrl, webUrl, 3000);
+                } else {
+                    // 非 Telegram 環境，直接跳轉
+                    window.location.href = intentUrl;
+                }
+
+                // 同時準備按鈕作為備用
+                setTimeout(() => {
+                    showButtons(intentUrl, webUrl);
+                }, 1500);
+
+            } else if (platform.isIOS) {
+                dom.status.innerText = `正在啟動 ${config.name} iOS App...`;
+                const schemeUrl = config.ios.schemeTemplate(pair);
+                const universalUrl = config.ios.universalLink(pair);
+                const webUrl = config.webFallback(pair);
+                // OKX 官方下載頁（帶 Deep Link，處理未安裝）
+                const downloadUrl = config.ios.downloadWithDeepLink ?
+                    config.ios.downloadWithDeepLink(pair) : webUrl;
+
+                // iOS 通用處理：由於 iOS WebView 行為不穩定，統一顯示按鈕
+                // 無論是否在 Telegram 內，都優先讓用戶手動點擊
+                dom.status.innerText = '👇 請點擊下方按鈕開啟 App';
+                dom.loader.classList.add('hidden');
+
+                // 主按鈕：使用 Custom Scheme（添加脈動動畫吸引注意）
+                dom.openAppBtn.href = schemeUrl;
+                dom.openAppBtn.innerText = `🚀 點此開啟 ${config.name} App`;
+                dom.openAppBtn.classList.remove('hidden');
+                dom.openAppBtn.classList.add('btn-pulse', 'btn-large');
+
+                // 備用按鈕：網頁版
+                dom.webFallbackBtn.href = webUrl;
+                dom.webFallbackBtn.innerText = '🌐 改用網頁版交易';
+                dom.webFallbackBtn.classList.remove('hidden');
+
+                dom.note.innerHTML = `
+                    <strong>⚠️ iOS 用戶須知：</strong><br>
+                    由於 iOS 安全限制，無法自動開啟 App<br>
+                    請<strong>手動點擊上方綠色按鈕</strong>開啟 ${config.name}
+                `;
+
+                // 同時嘗試自動開啟（在非 Telegram 環境可能成功）
+                if (!platform.isTelegram) {
+                    setTimeout(() => {
+                        window.location.href = schemeUrl;
+                    }, 100);
+                }
+
+            } else {
+                // 桌面端或其他
+                dom.status.innerText = '正在前往網頁版交易介面...';
+                setTimeout(() => {
+                    window.location.href = config.webFallback(pair);
+                }, 500);
+            }
+
+            // ============================================
+            // Visibility API 監聽（用於檢測 App 是否成功開啟）
+            // ============================================
+            document.addEventListener('visibilitychange', () => {
+                if (document.visibilityState === 'hidden') {
+                    // 頁面進入背景，App 可能已開啟
+                    dom.status.innerText = '✅ App 已開啟';
+                }
+            });
+
+            // ============================================
+            // 添加手動點擊事件（增強 iOS 相容性）
+            // ============================================
+            dom.openAppBtn.addEventListener('click', function (e) {
+                // 對於 iOS，確保點擊事件被正確處理
+                if (platform.isIOS) {
+                    e.preventDefault();
+                    const url = this.href;
+
+                    // 使用 setTimeout 0 確保在 User Gesture 上下文中執行
+                    setTimeout(() => {
+                        window.location.href = url;
+                    }, 0);
+
+                    // 延遲顯示 fallback 提示
+                    setTimeout(() => {
+                        if (document.visibilityState !== 'hidden') {
+                            dom.note.innerText = '若 App 未開啟，請確認已安裝 ' + config.name + ' App';
+                        }
+                    }, 3000);
+                }
+            });
+
+        })();
+    </script>
+</body>
+
+</html>
